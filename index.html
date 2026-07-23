@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GoatCRM 訂單解析與獲利預測系統 (終極完整版)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-size: 1.05rem; }
+    .bento-card {
+      @apply bg-white rounded-2xl shadow-sm border border-gray-200 p-6 transition-all duration-200 hover:shadow-md;
+    }
+    .table-input {
+      @apply w-24 px-3 py-2 text-center text-lg font-bold text-blue-700 bg-white border-2 border-gray-300 rounded-lg focus:ring-4 focus:ring-blue-500/30 focus:border-blue-600 outline-none transition-all;
+    }
+    input[type="number"]::-webkit-inner-spin-button, 
+    input[type="number"]::-webkit-outer-spin-button { 
+      -webkit-appearance: none; margin: 0; 
+    }
+    /* Modal 動畫過渡 */
+    .modal-enter-active, .modal-leave-active { transition: opacity 0.3s ease; }
+    .modal-enter-from, .modal-leave-to { opacity: 0; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "vue": "https://unpkg.com/vue@3/dist/vue.esm-browser.js"
+      }
+    }
+  </script>
+</head>
+<body class="bg-gray-100 text-gray-800 font-sans p-4 md:p-8">
+
+<div id="app" class="max-w-[1600px] mx-auto space-y-6" v-cloak>
+  
+  <!-- 頂部資訊與同步狀態 -->
+  <header class="flex flex-col xl:flex-row xl:justify-between xl:items-end gap-6 bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
+    <div>
+      <h1 class="text-4xl font-black text-gray-900 tracking-tight">訂單解析與獲利預測</h1>
+      <p class="text-gray-500 mt-2 text-lg">智能解析 LINE 文字、CSV 匯出、Firebase 雲端同步</p>
+    </div>
+    <div class="flex flex-col items-end gap-3">
+      <div class="flex items-center gap-2 text-base font-bold" 
+           :class="syncStatus === 'synced' ? 'text-emerald-600' : 'text-amber-500'">
+        <span class="relative flex h-4 w-4">
+          <span v-if="syncStatus === 'syncing'" class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-4 w-4" 
+                :class="syncStatus === 'synced' ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+        </span>
+        {{ syncStatus === 'synced' ? '資料已同步至 Firebase' : '雲端寫入中...' }}
+      </div>
+      <div class="flex flex-wrap gap-2 text-sm">
+        <span class="bg-amber-50 text-amber-800 px-3 py-1.5 rounded-lg font-bold border border-amber-200">核桃總成本: $23 (含$2代工)</span>
+        <span class="bg-blue-50 text-blue-800 px-3 py-1.5 rounded-lg font-bold border border-blue-200">小饅頭: $70/打</span>
+        <span class="bg-purple-50 text-purple-800 px-3 py-1.5 rounded-lg font-bold border border-purple-200">包裝耗材: $2/袋</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- 工具列 (Toolbar) -->
+  <div class="flex flex-wrap gap-4 bg-white p-4 rounded-2xl shadow-sm border border-gray-200">
+    <button @click="loadDefaultHistory" class="bg-gray-800 hover:bg-gray-900 text-white px-6 py-2 rounded-lg font-bold transition">
+      📅 一鍵帶入 4~7 月歷史資料
+    </button>
+    <button @click="showImportModal = true" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-bold transition flex items-center gap-2">
+      💬 貼上 LINE 對話解析更新
+    </button>
+    <div class="flex-grow"></div>
+    <button @click="exportCSV" class="bg-emerald-600 hover:bg-emerald-700 text-white px-6 py-2 rounded-lg font-bold transition">
+      📊 匯出為 CSV 檔案
+    </button>
+  </div>
+
+  <div class="grid grid-cols-1 xl:grid-cols-4 gap-8">
+    
+    <!-- 左側資料區 (佔 3 欄) -->
+    <div class="xl:col-span-3 space-y-6">
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden overflow-x-auto">
+        <table class="w-full text-left min-w-[1100px]">
+          <thead class="bg-gray-800 text-white text-base">
+            <tr>
+              <th class="px-5 py-4 font-semibold w-40">訂單日期</th>
+              <th class="px-5 py-4 font-semibold">目標指令</th>
+              <th class="px-5 py-4 bg-blue-900/80 font-semibold w-40">到貨: 核桃(顆)</th>
+              <th class="px-5 py-4 bg-blue-900/80 font-semibold w-40">到貨: 小饅頭(打)</th>
+              <th class="px-5 py-4 font-semibold text-center w-28">裝袋數</th>
+              <th class="px-5 py-4 text-right font-semibold">總成本</th>
+              <th class="px-5 py-4 text-right font-semibold text-blue-300">預期營收</th>
+              <th class="px-5 py-4 text-right font-semibold text-emerald-300">預估毛利</th>
+            </tr>
+          </thead>
+          <tbody class="text-lg">
+            <tr v-if="orderRecords.length === 0">
+              <td colspan="8" class="text-center py-10 text-gray-400 font-bold">目前無資料，請點擊上方按鈕載入或解析 LINE 對話。</td>
+            </tr>
+            <tr v-for="(record, index) in orderRecords" :key="index" 
+                class="border-b last:border-0 hover:bg-gray-50 transition-colors"
+                :class="{'bg-gray-50': index % 2 === 1}">
+              <td class="px-5 py-4 font-bold text-gray-700 whitespace-nowrap">{{ record.date }}</td>
+              <td class="px-5 py-4">
+                <div class="flex items-center gap-2">
+                  <span v-if="record.targetWalnut > 0" class="font-bold text-gray-800">核桃: {{ record.targetWalnut }}</span>
+                  <span :class="{'text-amber-800 bg-amber-100 px-3 py-1 rounded-md text-sm font-bold': record.restFlavor === '黑糖', 'text-gray-700 bg-gray-200 px-3 py-1 rounded-md text-sm font-bold': record.restFlavor === '小白'}">
+                    餘: {{ record.restFlavor }}
+                  </span>
+                </div>
+              </td>
+              <!-- 輸入欄位：觸發自動雲端儲存 -->
+              <td class="px-5 py-3 bg-blue-50/30">
+                <input type="number" v-model.number="record.actualWalnut" @change="saveToCloud" class="table-input" :disabled="!record.targetWalnut" placeholder="-">
+              </td>
+              <td class="px-5 py-3 bg-blue-50/30">
+                <div class="flex items-center gap-2">
+                  <input type="number" v-model.number="record.actualSmallBatches" @change="saveToCloud" class="table-input" placeholder="-">
+                  <span class="text-sm text-gray-500 font-bold whitespace-nowrap">打 ({{ (record.actualSmallBatches || 0) * 12 }}顆)</span>
+                </div>
+              </td>
+              <td class="px-5 py-4 text-center font-bold text-purple-600">
+                {{ calculateRowBags(record) > 0 ? calculateRowBags(record) + ' 袋' : '-' }}
+              </td>
+              <td class="px-5 py-4 text-right text-red-600 font-bold">
+                {{ calculateRowCost(record) > 0 ? '$ ' + calculateRowCost(record).toLocaleString() : '-' }}
+              </td>
+              <td class="px-5 py-4 text-right text-blue-600 font-black">
+                {{ calculateRowRevenue(record) > 0 ? '$ ' + calculateRowRevenue(record).toLocaleString() : '-' }}
+              </td>
+              <td class="px-5 py-4 text-right font-black text-xl" 
+                  :class="calculateRowProfit(record) > 0 ? 'text-emerald-600' : 'text-gray-300'">
+                {{ calculateRowProfit(record) !== 0 ? '$ ' + calculateRowProfit(record).toLocaleString() : '-' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 右側數據儀表板 -->
+    <div class="space-y-6">
+      <div class="bento-card bg-emerald-900 text-white border-transparent relative overflow-hidden shadow-lg p-8">
+        <div class="absolute -right-6 -bottom-6 opacity-10 text-9xl">💰</div>
+        <h3 class="text-emerald-100 font-semibold mb-2 text-lg">全期預估總毛利</h3>
+        <div class="text-5xl font-black tracking-tight mb-2 relative z-10">$ {{ totalProfit.toLocaleString() }}</div>
+        <p class="text-sm text-emerald-300 relative z-10">已扣除所有原物料、代工與包裝成本</p>
+      </div>
+
+      <div class="grid grid-cols-1 gap-6">
+        <div class="bento-card border-l-8 border-blue-500">
+          <h3 class="text-gray-500 font-bold mb-1">累積總營收 (預期)</h3>
+          <div class="text-3xl font-black text-gray-800">$ {{ totalRevenue.toLocaleString() }}</div>
+        </div>
+        <div class="bento-card border-l-8 border-red-500">
+          <h3 class="text-gray-500 font-bold mb-1">累積總成本</h3>
+          <div class="text-3xl font-black text-red-600">$ {{ totalCost.toLocaleString() }}</div>
+        </div>
+        <div class="bento-card border-l-8 border-purple-500">
+          <h3 class="text-gray-500 font-bold mb-1">累積包裝耗材費</h3>
+          <div class="text-3xl font-black text-purple-700">$ {{ totalPackagingCost.toLocaleString() }}</div>
+          <p class="text-sm text-gray-400 mt-2">共產出 {{ totalBags }} 袋饅頭</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LINE 文字解析 Modal 對話框 -->
+  <transition name="modal">
+    <div v-if="showImportModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+      <div class="bg-white rounded-2xl shadow-xl w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh]">
+        <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+          <h3 class="text-xl font-black text-gray-800">解析 LINE 訂單對話</h3>
+          <button @click="showImportModal = false" class="text-gray-500 hover:text-gray-800 text-2xl font-bold">&times;</button>
+        </div>
+        <div class="p-6 flex-grow overflow-y-auto">
+          <p class="mb-3 text-sm font-bold text-gray-600">請將 LINE 上面的多筆訂單對話完整貼上（包含日期 🔸標籤），系統會自動解析並取代現有表格資料。</p>
+          <textarea v-model="importText" rows="12" class="w-full border-2 border-gray-300 rounded-lg p-4 font-mono text-sm focus:border-blue-500 outline-none" placeholder="老闆 ，您好.請問還來得及，申請製作饅頭嗎？&#10;🔸7/17（五）🔸&#10;✅羊奶.小白🔸小饅頭..."></textarea>
+        </div>
+        <div class="px-6 py-4 border-t border-gray-200 bg-gray-50 flex justify-end gap-3">
+          <button @click="showImportModal = false" class="px-6 py-2 rounded-lg font-bold text-gray-600 hover:bg-gray-200 transition">取消</button>
+          <button @click="parseAndImportText" class="px-6 py-2 rounded-lg font-bold bg-blue-600 text-white hover:bg-blue-700 transition">開始解析並覆蓋資料</button>
+        </div>
+      </div>
+    </div>
+  </transition>
+
+</div>
+
+<script type="module">
+  import { createApp, ref, computed, onMounted } from 'vue'
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js"
+  import { getDatabase, ref as dbRef, get, set } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js"
+
+  const firebaseConfig = {
+      apiKey: "AIzaSyB6D9vh6J2mdnjz2VXEVe99oi7oLF-irFo",
+      authDomain: "crm-ts-1225-001.firebaseapp.com",
+      databaseURL: "https://crm-ts-1225-001-default-rtdb.firebaseio.com",
+      projectId: "crm-ts-1225-001",
+      storageBucket: "crm-ts-1225-001.firebasestorage.app",
+      messagingSenderId: "925760221722",
+      appId: "1:925760221722:web:1aeda0b82f1f16b8dcd7a3"
+  };
+
+  const firebaseApp = initializeApp(firebaseConfig);
+  const db = getDatabase(firebaseApp);
+  const DATA_PATH = 'production/mantouOrders'; 
+
+  createApp({
+    setup() {
+      const syncStatus = ref('synced');
+      const orderRecords = ref([]);
+      const showImportModal = ref(false);
+      const importText = ref('');
+
+      // 成本與售價參數 (鎖定基準)
+      const COST_WALNUT_TOTAL = 23; // 23(料) + 2(代工)
+      const COST_SMALL_BATCH = 70; 
+      const COST_PACKAGING = 2; 
+      
+      const PRICE_WALNUT_BUNDLE = 150; 
+      const PRICE_WALNUT_SINGLE = 40;  
+      const PRICE_SMALL_BAG = 100;     
+
+      // 內建的歷史資料 (4月到7月)
+      const defaultHistoryData = [
+        { date: '7/17（五）', targetWalnut: 0, restFlavor: '小白', actualWalnut: null, actualSmallBatches: null },
+        { date: '7/09（四）', targetWalnut: 90, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '7/7（二）', targetWalnut: 0, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '7/03（五）', targetWalnut: 45, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '7/02（四）', targetWalnut: 0, restFlavor: '小白', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/30（二）', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/26（五）', targetWalnut: 0, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/18（四）', targetWalnut: 0, restFlavor: '小白', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/16（二）', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/12（五）', targetWalnut: 80, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/11（四）', targetWalnut: 0, restFlavor: '小白', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/10（三）', targetWalnut: 110, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/05（五）', targetWalnut: 0, restFlavor: '小白', actualWalnut: null, actualSmallBatches: null },
+        { date: '6/04（四）', targetWalnut: 120, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '5/28（四）', targetWalnut: 0, restFlavor: '小白', actualWalnut: null, actualSmallBatches: null },
+        { date: '5/27（三）', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '5/22（五）', targetWalnut: 35, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '5/21（四）', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '5/19（二）', targetWalnut: 0, restFlavor: '小白', actualWalnut: null, actualSmallBatches: null },
+        { date: '5/14（四）', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '5/05（二）', targetWalnut: 10, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '4/30（四）', targetWalnut: 75, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '4/23（四）', targetWalnut: 75, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '4/17（五）', targetWalnut: 45, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null },
+        { date: '4/15（三）', targetWalnut: 75, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null }
+      ];
+
+      onMounted(async () => {
+        syncStatus.value = 'syncing';
+        try {
+          const snapshot = await get(dbRef(db, DATA_PATH));
+          if (snapshot.exists()) {
+            orderRecords.value = snapshot.val();
+          }
+          syncStatus.value = 'synced';
+        } catch (error) {
+          console.error("Firebase 讀取失敗:", error);
+          syncStatus.value = 'error';
+        }
+      });
+
+      const saveToCloud = async () => {
+        syncStatus.value = 'syncing';
+        try {
+          await set(dbRef(db, DATA_PATH), JSON.parse(JSON.stringify(orderRecords.value)));
+          setTimeout(() => { syncStatus.value = 'synced' }, 500);
+        } catch (error) {
+          console.error("寫入失敗:", error);
+          syncStatus.value = 'error';
+        }
+      };
+
+      // 載入預設資料
+      const loadDefaultHistory = () => {
+        if(confirm("即將載入 4月~7月 預設資料，這將覆蓋現有未填寫部分，確定嗎？")) {
+          orderRecords.value = JSON.parse(JSON.stringify(defaultHistoryData));
+          saveToCloud();
+        }
+      };
+
+      // LINE 文字智能解析器
+      const parseAndImportText = () => {
+        if(!importText.value.trim()) return alert("請輸入文字內容");
+        
+        const text = importText.value;
+        const results = [];
+        
+        // 利用正則表達式分割每一個 🔸日期🔸 區塊
+        const blocks = text.split(/🔸(.*?)🔸/);
+        
+        // blocks 結構: [0]為前言, [1]為日期, [2]為內容, [3]為日期, [4]為內容...
+        for (let i = 1; i < blocks.length; i += 2) {
+          const dateStr = blocks[i].trim();
+          const contentStr = blocks[i+1] || "";
+          
+          if (!dateStr.match(/\d+\/\d+/)) continue; // 過濾掉非日期的標籤
+          
+          let targetWalnut = 0;
+          let restFlavor = '黑糖'; // 預設
+
+          const walnutMatch = contentStr.match(/桂圓核桃(\d+)個/);
+          if (walnutMatch) targetWalnut = parseInt(walnutMatch[1], 10);
+
+          const flavorMatch = contentStr.match(/羊奶\.(小白|黑糖)/);
+          if (flavorMatch) restFlavor = flavorMatch[1];
+
+          results.push({
+            date: dateStr,
+            targetWalnut,
+            restFlavor,
+            actualWalnut: null,
+            actualSmallBatches: null
+          });
+        }
+
+        if (results.length > 0) {
+          // 根據日期排序 (新 -> 舊) 簡易版處理
+          orderRecords.value = results;
+          saveToCloud();
+          showImportModal.value = false;
+          importText.value = '';
+          alert(`成功解析 ${results.length} 筆訂單資料！`);
+        } else {
+          alert("無法從文字中解析出有效訂單，請確認格式是否包含 🔸日期🔸 與 ✅口味關鍵字。");
+        }
+      };
+
+      // 匯出 CSV 功能
+      const exportCSV = () => {
+        if(orderRecords.value.length === 0) return alert("目前沒有資料可匯出");
+
+        // 加入 BOM (Byte Order Mark) 讓 Excel 能正確辨識 UTF-8 繁體中文
+        let csvContent = "\uFEFF訂單日期,目標指令(核桃),目標指令(其餘口味),實際到貨_核桃(顆),實際到貨_小饅頭(打),裝袋總數,批次總成本(元),預期總營收(元),預估毛利(元)\n";
+
+        orderRecords.value.forEach(r => {
+          const actualWalnut = r.actualWalnut || 0;
+          const actualSmall = r.actualSmallBatches || 0;
+          const bags = calculateRowBags(r);
+          const cost = calculateRowCost(r);
+          const revenue = calculateRowRevenue(r);
+          const profit = calculateRowProfit(r);
+
+          // 防止日期中有逗號破壞 csv 格式，用雙引號包起來
+          csvContent += `"${r.date}",${r.targetWalnut},${r.restFlavor},${actualWalnut},${actualSmall},${bags},${cost},${revenue},${profit}\n`;
+        });
+
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `饅頭利潤預測_${new Date().toISOString().slice(0,10)}.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      };
+
+      // 核心計算公式
+      const calculateRowBags = (r) => {
+        const walnut = r.actualWalnut || 0;
+        const smallPcs = (r.actualSmallBatches || 0) * 12;
+        return Math.floor(walnut / 4) + Math.floor(smallPcs / 8);
+      };
+
+      const calculateRowCost = (r) => {
+        const wCost = (r.actualWalnut || 0) * COST_WALNUT_TOTAL;
+        const sCost = (r.actualSmallBatches || 0) * COST_SMALL_BATCH;
+        const pCost = calculateRowBags(r) * COST_PACKAGING;
+        return wCost + sCost + pCost;
+      };
+
+      const calculateRowRevenue = (r) => {
+        const walnut = r.actualWalnut || 0;
+        const wRev = Math.floor(walnut / 4) * PRICE_WALNUT_BUNDLE + (walnut % 4) * PRICE_WALNUT_SINGLE;
+        const smallPcs = (r.actualSmallBatches || 0) * 12;
+        const sRev = Math.floor(smallPcs / 8) * PRICE_SMALL_BAG;
+        return wRev + sRev;
+      };
+
+      const calculateRowProfit = (r) => calculateRowRevenue(r) - calculateRowCost(r);
+
+      // 總計資料
+      const totalCost = computed(() => orderRecords.value.reduce((sum, r) => sum + calculateRowCost(r), 0));
+      const totalRevenue = computed(() => orderRecords.value.reduce((sum, r) => sum + calculateRowRevenue(r), 0));
+      const totalProfit = computed(() => totalRevenue.value - totalCost.value);
+      const totalBags = computed(() => orderRecords.value.reduce((sum, r) => sum + calculateRowBags(r), 0));
+      const totalPackagingCost = computed(() => totalBags.value * COST_PACKAGING);
+
+      return {
+        orderRecords,
+        syncStatus,
+        showImportModal,
+        importText,
+        saveToCloud,
+        loadDefaultHistory,
+        parseAndImportText,
+        exportCSV,
+        calculateRowBags,
+        calculateRowCost,
+        calculateRowRevenue,
+        calculateRowProfit,
+        totalCost,
+        totalRevenue,
+        totalProfit,
+        totalBags,
+        totalPackagingCost
+      }
+    }
+  }).mount('#app')
+</script>
+</body>
+</html>
