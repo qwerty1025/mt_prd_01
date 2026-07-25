@@ -145,8 +145,7 @@
     <div class="flex items-center justify-between px-1 pt-1">
       <h2 class="text-xs font-black text-gray-700">訂單明細 ({{ filteredRecords.length }})</h2>
       <div class="flex gap-2 text-[10px] font-bold text-gray-500">
-        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-orange-300"></span>預測單</span>
-        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-pink-300"></span>待填寫</span>
+        <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-orange-300"></span>預測/待核定</span>
         <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full border border-gray-300 bg-white"></span>已完成</span>
       </div>
     </div>
@@ -155,40 +154,55 @@
       此月份無訂單紀錄
     </div>
 
-    <div v-for="(record, index) in filteredRecords" :key="index" :class="getCardClass(record)" class="order-card">
+    <!-- 訂單卡片 -->
+    <div v-for="(record, index) in filteredRecords" :key="index" :class="getCardClass(record)" class="order-card relative">
       
-      <div class="flex items-center justify-between gap-1.5 mb-2.5 pb-2 border-b border-gray-200/60">
-        <div class="flex items-center gap-1.5">
-          <span class="text-[10px] font-black bg-gray-800 text-white px-2 py-0.5 rounded-md tracking-wider">
-            {{ getOrderId(record) }}
+      <!-- 頂部：標籤、刪除按鈕 -->
+      <div class="flex items-center justify-between gap-1.5 mb-2 pb-2 border-b border-gray-200/60">
+        <div class="flex items-center gap-2">
+          <button @click="openDatePicker(record)" 
+                  :class="isWarning(record) ? 'bg-orange-500' : 'bg-gray-800'"
+                  class="text-[12px] font-black text-white px-2.5 py-1 rounded-md tracking-wider flex items-center gap-1.5 shadow-sm active:scale-95 transition-transform">
+            {{ getDisplayOrderId(record) }} <span class="text-[10px]">📅</span>
+          </button>
+          
+          <span v-if="isWarning(record)" class="text-[10px] text-red-500 font-bold flex items-center bg-red-50 px-1.5 py-0.5 rounded border border-red-100 animate-pulse">
+            ⚠️ 待核定
           </span>
-          <input type="date" v-model="record.date" @change="saveToCloud" 
-                 class="text-xs font-black text-gray-800 bg-transparent outline-none w-24">
         </div>
         
-        <div class="flex items-center gap-1">
-          <span class="text-[10px] font-bold text-gray-500">核</span>
-          <input type="number" v-model.number="record.targetWalnut" @change="saveToCloud" 
-                 class="w-10 text-xs font-bold bg-white/80 border border-gray-300 rounded text-center outline-none py-0.5">
-          <span class="text-[10px] font-bold text-gray-500">餘</span>
-          <select v-model="record.restFlavor" @change="saveToCloud" 
-                  class="text-[10px] font-bold bg-white/80 text-gray-700 border border-gray-300 rounded outline-none py-0.5">
-            <option value="黑糖">黑糖</option>
-            <option value="小白">小白</option>
-          </select>
-        </div>
-
         <button @click="deleteRecord(record)" class="w-6 h-6 flex items-center justify-center bg-white/60 text-gray-400 hover:text-red-500 rounded-full text-xs">
           ✕
         </button>
       </div>
 
+      <!-- 預期設定與預測按鈕區域 -->
+      <div class="flex items-center justify-between mb-2.5">
+        <div class="flex items-center gap-1.5 bg-white p-1.5 rounded-lg border border-gray-200 shadow-2xs">
+          <span class="text-[10px] font-bold text-gray-500">預期核</span>
+          <input type="number" v-model.number="record.targetWalnut" @change="saveToCloud" 
+                 class="w-10 text-[11px] font-bold bg-gray-50 border border-gray-300 rounded text-center outline-none py-0.5 focus:bg-white focus:border-blue-400 transition-colors">
+          <span class="text-[10px] font-bold text-gray-500 ml-1">配</span>
+          <select v-model="record.restFlavor" @change="saveToCloud" 
+                  class="text-[10px] font-bold bg-gray-50 text-gray-700 border border-gray-300 rounded outline-none py-0.5 focus:bg-white focus:border-blue-400 transition-colors">
+            <option value="黑糖">黑糖</option>
+            <option value="小白">小白</option>
+          </select>
+        </div>
+
+        <button v-if="isWarning(record)" @click="openPredictModal(record)" 
+                class="text-[10px] bg-indigo-50 text-indigo-700 font-black px-2.5 py-1.5 rounded-lg border border-indigo-200 active:bg-indigo-100 flex items-center gap-1 shadow-sm transition-colors">
+          🔮 帶入預測值
+        </button>
+      </div>
+
+      <!-- 實際數量區域 -->
       <div class="grid grid-cols-2 gap-2 mb-2.5">
         <div class="bg-white/80 p-2 rounded-xl border border-gray-200/80 flex justify-between items-center shadow-2xs">
           <label class="text-[11px] font-bold text-gray-700">核桃到貨</label>
           <div class="flex items-center gap-1">
             <input type="number" v-model.number="record.actualWalnut" @change="saveToCloud" 
-                   class="w-12 bg-white border border-gray-300 rounded py-0.5 text-base font-black text-center text-blue-900 outline-none" placeholder="-">
+                   class="w-12 bg-white border border-gray-300 rounded py-0.5 text-base font-black text-center text-blue-900 outline-none focus:border-blue-500" placeholder="-">
             <span class="text-[10px] text-gray-400 font-bold">顆</span>
           </div>
         </div>
@@ -200,12 +214,13 @@
           </div>
           <div class="flex items-center gap-1">
             <input type="number" v-model.number="record.actualSmallBatches" @change="saveToCloud" 
-                   class="w-12 bg-white border border-gray-300 rounded py-0.5 text-base font-black text-center text-blue-900 outline-none" placeholder="-">
+                   class="w-12 bg-white border border-gray-300 rounded py-0.5 text-base font-black text-center text-blue-900 outline-none focus:border-blue-500" placeholder="-">
             <span class="text-[10px] text-gray-400 font-bold">打</span>
           </div>
         </div>
       </div>
 
+      <!-- 成本與利潤統計 -->
       <div class="bg-gray-900 text-white rounded-xl px-2.5 py-2 flex justify-between items-center text-xs">
         <div class="flex items-center gap-2 text-[10px]">
           <div>
@@ -225,6 +240,7 @@
     </div>
   </main>
 
+  <!-- 底部固定按鈕區 -->
   <div class="fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-gray-200 pb-[env(safe-area-inset-bottom)]">
     <div class="max-w-[430px] mx-auto p-3 flex gap-2">
       <button @click="showAddModal = true" class="flex-1 bg-blue-600 active:bg-blue-700 text-white rounded-xl py-2.5 font-black text-sm shadow-sm transition-colors">
@@ -236,6 +252,7 @@
     </div>
   </div>
 
+  <!-- 新增訂單 Modal -->
   <transition name="modal">
     <div v-if="showAddModal" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
       <div class="bg-white w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl flex flex-col">
@@ -289,10 +306,56 @@
     </div>
   </transition>
 
+  <!-- 帶入預測值確認 Modal -->
+  <transition name="modal">
+    <div v-if="showPredictModal" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+      <div class="bg-white w-full max-w-sm rounded-3xl overflow-hidden shadow-2xl flex flex-col">
+        <div class="px-5 py-3.5 border-b border-gray-100 flex justify-between items-center bg-indigo-50">
+          <h3 class="text-sm font-black text-indigo-900">🔮 智慧核定產能</h3>
+          <button @click="showPredictModal = false" class="text-indigo-300 hover:text-indigo-500 text-lg font-bold">✕</button>
+        </div>
+        
+        <div class="p-5 space-y-3">
+          <p class="text-[13px] text-gray-600 font-bold mb-3">系統根據基礎配比公式試算結果如下，確認要將此數據帶入實際交貨清單中嗎？</p>
+          <div class="bg-gray-50 p-3.5 rounded-xl border border-gray-200 grid grid-cols-2 gap-3 text-center">
+            <div class="bg-white p-2 rounded-lg border border-gray-100 shadow-sm">
+              <div class="text-[10px] text-gray-500 font-bold mb-0.5">預估核桃到貨</div>
+              <div class="text-2xl font-black text-amber-700">{{ activePredictValues.walnut }} <span class="text-xs font-bold text-gray-500">顆</span></div>
+            </div>
+            <div class="bg-white p-2 rounded-lg border border-gray-100 shadow-sm">
+              <div class="text-[10px] text-gray-500 font-bold mb-0.5">預估小饅頭產出</div>
+              <div class="text-2xl font-black text-orange-700">{{ activePredictValues.smallBatches }} <span class="text-xs font-bold text-gray-500">打</span></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex gap-3 p-4 bg-gray-50 border-t border-gray-100">
+          <button @click="showPredictModal = false" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-white border border-gray-300 text-gray-700 shadow-sm">取消</button>
+          <button @click="confirmPredict" class="flex-1 py-2.5 rounded-xl font-black text-sm bg-indigo-600 text-white shadow-sm active:bg-indigo-700">帶入並計算</button>
+        </div>
+      </div>
+    </div>
+  </transition>
+
+  <!-- 修改日期 Modal -->
+  <transition name="modal">
+    <div v-if="showDatePickerModal" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+      <div class="bg-white w-full max-w-xs rounded-2xl overflow-hidden shadow-2xl flex flex-col p-5">
+        <h3 class="text-sm font-black text-gray-900 mb-4 text-center">修改訂單日期</h3>
+        <input type="date" v-model="editingDate" class="w-full bg-gray-50 border border-gray-200 rounded-xl p-3 text-sm font-bold text-gray-800 outline-none mb-5 text-center">
+        
+        <div class="flex gap-2">
+          <button @click="showDatePickerModal = false" class="flex-1 py-2.5 rounded-xl font-bold text-sm bg-gray-100 text-gray-600">取消</button>
+          <button @click="confirmDateChange" class="flex-1 py-2.5 rounded-xl font-black text-sm bg-blue-600 text-white shadow-sm active:bg-blue-700">儲存變更</button>
+        </div>
+      </div>
+    </div>
+  </transition>
+
 </div>
 
 <script type="module">
-  import { createApp, ref, computed, onMounted, watch, nextTick } from 'vue'
+  import { createApp, ref, computed, onMounted, nextTick } from 'vue'
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-app.js"
   import { getDatabase, ref as dbRef, get, set } from "https://www.gstatic.com/firebasejs/10.8.1/firebase-database.js"
 
@@ -325,27 +388,32 @@
       });
 
       // 成本與售價參數基準
-      const COST_WALNUT_OEM = 25; // 含代工與材料
-      const COST_SMALL_BATCH = 70; // 70元/打
-      const COST_PACKAGING = 2;   // 2元/袋
-      const PRICE_WALNUT_BUNDLE = 150; // 4顆150
-      const PRICE_WALNUT_SINGLE = 40;  // 單顆40
-      const PRICE_SMALL_BAG = 100;     // 8顆100
+      const COST_WALNUT_OEM = 25; 
+      const COST_SMALL_BATCH = 70; 
+      const COST_PACKAGING = 2;   
+      const PRICE_WALNUT_BUNDLE = 150; 
+      const PRICE_WALNUT_SINGLE = 40;  
+      const PRICE_SMALL_BAG = 100;     
 
       let chartInstance = null;
 
-      // 預設示範歷史資料 (包含黑糖與小白)
+      // 日期與帶入預測相關狀態
+      const showDatePickerModal = ref(false);
+      const editingDate = ref('');
+      const activeRecordForDate = ref(null);
+
+      const showPredictModal = ref(false);
+      const activeRecordForPredict = ref(null);
+      const activePredictValues = ref({ walnut: 0, smallBatches: 0 });
+
+      // 預設示範歷史資料
       const defaultRecords = [
         { id: 'ORD-0717-01', date: '2026-07-17', targetWalnut: 0, restFlavor: '小白', actualWalnut: 0, actualSmallBatches: 32, isPrediction: false },
         { id: 'ORD-0709-01', date: '2026-07-09', targetWalnut: 90, restFlavor: '黑糖', actualWalnut: 90, actualSmallBatches: 16, isPrediction: false },
-        { id: 'ORD-0707-01', date: '2026-07-07', targetWalnut: 0, restFlavor: '黑糖', actualWalnut: 0, actualSmallBatches: 38, isPrediction: false },
+        { id: 'ORD-0707-01', date: '2026-07-07', targetWalnut: 0, restFlavor: '黑糖', actualWalnut: null, actualSmallBatches: null, isPrediction: true },
         { id: 'ORD-0703-01', date: '2026-07-03', targetWalnut: 45, restFlavor: '黑糖', actualWalnut: 45, actualSmallBatches: 26, isPrediction: false },
         { id: 'ORD-0630-01', date: '2026-06-30', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: 85, actualSmallBatches: 18, isPrediction: false },
-        { id: 'ORD-0616-01', date: '2026-06-16', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: 85, actualSmallBatches: 17, isPrediction: false },
-        { id: 'ORD-0610-01', date: '2026-06-10', targetWalnut: 110, restFlavor: '黑糖', actualWalnut: 110, actualSmallBatches: 11, isPrediction: false },
-        { id: 'ORD-0604-01', date: '2026-06-04', targetWalnut: 120, restFlavor: '黑糖', actualWalnut: 120, actualSmallBatches: 8, isPrediction: false },
-        { id: 'ORD-0527-01', date: '2026-05-27', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: 85, actualSmallBatches: 18, isPrediction: false },
-        { id: 'ORD-0505-01', date: '2026-05-05', targetWalnut: 10, restFlavor: '黑糖', actualWalnut: 10, actualSmallBatches: 36, isPrediction: false }
+        { id: 'ORD-0616-01', date: '2026-06-16', targetWalnut: 85, restFlavor: '黑糖', actualWalnut: 85, actualSmallBatches: 17, isPrediction: false }
       ];
 
       onMounted(async () => {
@@ -379,19 +447,65 @@
         }
       };
 
-      // 自動產生編號
-      const getOrderId = (record) => {
-        if (record.id) return record.id;
-        const d = record.date ? record.date.replace(/-/g, '').slice(4) : '0000';
-        return `#ORD-${d}`;
+      // 檢查是否為未完成的警示狀態
+      const isWarning = (record) => {
+        return record.actualWalnut === null || record.actualSmallBatches === null || record.actualWalnut === '' || record.actualSmallBatches === '';
+      };
+
+      // 動態產生包含星期幾的展示型單號 (如 #ORD-6/18（四）)
+      const getDisplayOrderId = (record) => {
+        if (!record.date) return '#ORD-未知';
+        const parts = record.date.split('-');
+        if (parts.length !== 3) return record.date;
+        const [yyyy, mm, dd] = parts;
+        const d = new Date(record.date);
+        const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+        return `#ORD-${parseInt(mm)}/${parseInt(dd)}（${weekdays[d.getDay()]}）`;
       };
 
       const getCardClass = (record) => {
-        if (record.isPrediction) return 'card-predicted';
-        if (record.actualWalnut === null || record.actualSmallBatches === null || record.actualWalnut === '' || record.actualSmallBatches === '') {
-          return 'card-incomplete';
-        }
+        if (isWarning(record) || record.isPrediction) return 'card-predicted'; // 警示與預測合併使用橘色卡片底
         return 'card-completed';
+      };
+
+      // 開啟日期修改彈窗
+      const openDatePicker = (record) => {
+        activeRecordForDate.value = record;
+        editingDate.value = record.date;
+        showDatePickerModal.value = true;
+      };
+
+      const confirmDateChange = () => {
+        if (activeRecordForDate.value && editingDate.value) {
+          activeRecordForDate.value.date = editingDate.value;
+          saveToCloud();
+        }
+        showDatePickerModal.value = false;
+      };
+
+      // 開啟預測帶入彈窗
+      const openPredictModal = (record) => {
+        activeRecordForPredict.value = record;
+        
+        // 套用公式計算
+        const walnut = record.targetWalnut || 0;
+        const estimatePcs = Math.max(0, 310 - (walnut * 1.5));
+        
+        activePredictValues.value = {
+          walnut: walnut,
+          smallBatches: Math.round((estimatePcs / 12) * 10) / 10
+        };
+        showPredictModal.value = true;
+      };
+
+      const confirmPredict = () => {
+        if (activeRecordForPredict.value) {
+          activeRecordForPredict.value.actualWalnut = activePredictValues.value.walnut;
+          activeRecordForPredict.value.actualSmallBatches = activePredictValues.value.smallBatches;
+          activeRecordForPredict.value.isPrediction = false; // 帶入後即轉為正式核定單
+          saveToCloud();
+        }
+        showPredictModal.value = false;
       };
 
       const availableMonths = computed(() => {
@@ -440,7 +554,6 @@
       // --- 智能預測公式 ---
       const predictedSmallBatches = computed(() => {
         const walnut = newOrderForm.value.targetWalnut || 0;
-        // 3.5kg 羊奶黑糖麵糰基礎約可產 300 顆小饅頭(25打)，每做一顆核桃扣除 1.5 顆小饅頭
         const estimatePcs = Math.max(0, 310 - (walnut * 1.5));
         return Math.round((estimatePcs / 12) * 10) / 10;
       });
@@ -452,13 +565,12 @@
         const canvas = document.getElementById('scatterChart');
         if (!canvas) return;
 
-        // 篩選出歷史黑糖訂單數據點
         const blackSugarData = orderRecords.value
-          .filter(r => r.restFlavor === '黑糖' && r.actualWalnut !== null && r.actualSmallBatches !== null && !r.isPrediction)
+          .filter(r => r.restFlavor === '黑糖' && r.actualWalnut !== null && r.actualSmallBatches !== null && !isWarning(r))
           .map(r => ({
             x: r.actualWalnut,
-            y: (r.actualSmallBatches * 12) / 8, // 轉換為包數 (Y軸)
-            label: `${r.date} (${getOrderId(r)})`
+            y: (r.actualSmallBatches * 12) / 8, 
+            label: `${getDisplayOrderId(r)}`
           }));
 
         if (chartInstance) chartInstance.destroy();
@@ -469,7 +581,7 @@
             datasets: [{
               label: '歷史實際黑糖訂單點',
               data: blackSugarData,
-              backgroundColor: '#f97316', // 橘色點
+              backgroundColor: '#f97316', 
               borderColor: '#c2410c',
               borderWidth: 2,
               pointRadius: 6,
@@ -522,7 +634,7 @@
       };
 
       const deleteRecord = (record) => {
-        if(confirm(`確定刪除訂單 ${getOrderId(record)}？`)) {
+        if(confirm(`確定刪除訂單 ${getDisplayOrderId(record)}？`)) {
           const index = orderRecords.value.indexOf(record);
           if (index > -1) {
             orderRecords.value.splice(index, 1);
@@ -553,7 +665,7 @@
       const exportCSV = () => {
         let csvContent = "\uFEFF訂單編號,日期,核桃預期,其餘口味,實際核桃(顆),實際小饅頭(打),總包數,代工費,包裝費,總成本,總營收,預估毛利\n";
         filteredRecords.value.forEach(r => {
-          csvContent += `"${getOrderId(r)}","${r.date}",${r.targetWalnut},${r.restFlavor},${r.actualWalnut||0},${r.actualSmallBatches||0},${calculateRowBags(r)},${calculateRowOemCost(r)},${calculateRowPkgCost(r)},${calculateRowCost(r)},${calculateRowRevenue(r)},${calculateRowProfit(r)}\n`;
+          csvContent += `"${getDisplayOrderId(r)}","${r.date}",${r.targetWalnut},${r.restFlavor},${r.actualWalnut||0},${r.actualSmallBatches||0},${calculateRowBags(r)},${calculateRowOemCost(r)},${calculateRowPkgCost(r)},${calculateRowCost(r)},${calculateRowRevenue(r)},${calculateRowProfit(r)}\n`;
         });
         const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
         const link = document.createElement("a");
@@ -576,11 +688,25 @@
         monthTotalBags,
         predictedSmallBatches,
         predictedSmallBags,
-        getOrderId,
+        getDisplayOrderId,
+        isWarning,
         getCardClass,
         saveToCloud,
         confirmAddOrder,
         deleteRecord,
+        
+        // 日期選擇器功能
+        showDatePickerModal,
+        editingDate,
+        openDatePicker,
+        confirmDateChange,
+
+        // 預測帶入功能
+        showPredictModal,
+        activePredictValues,
+        openPredictModal,
+        confirmPredict,
+
         calculateRowOemCost,
         calculateRowPkgCost,
         calculateRowCost,
